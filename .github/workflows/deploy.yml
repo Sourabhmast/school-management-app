@@ -1,0 +1,59 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [develop]
+
+jobs:
+  test-mobile:
+    name: Test Mobile App
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: mobile/package.json
+      - name: Install dependencies
+        run: |
+          cd mobile
+          npm ci
+      - name: Run tests
+        run: |
+          cd mobile
+          npm test -- --coverage
+
+  # Placeholder for backend tests once backend is implemented
+  # test-backend:
+  #   ...
+
+  deploy:
+    name: Deploy to Production
+    needs: [test-mobile]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v3
+      - name: Deploy to Railway
+        run: |
+          npm install -g @railway/cli
+          railway up --detach
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      - name: Notify Slack
+        if: always()
+        run: |
+          STATUS="${{ job.status }}"
+          if [ "$STATUS" == "success" ]; then
+            COLOR="good"
+            TEXT="✅ Production deployment successful"
+          else
+            COLOR="danger"
+            TEXT="❌ Production deployment failed"
+          fi
+          curl -X POST ${{ secrets.SLACK_WEBHOOK }} \
+            -H 'Content-Type: application/json' \
+            -d "{\"text\":\"$TEXT\", \"attachments\": [{\"color\": \"$COLOR\", \"text\": \"Status: $STATUS\"}]}"
